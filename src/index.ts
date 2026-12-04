@@ -21,7 +21,7 @@ export {
   isEnvelope,
   deriveEncryptionKeypair,
 } from './chatcrypto.js'
-export type { SealedEnvelope } from './chatcrypto.js'
+export type { SealedEnvelope, EncryptionKeypair } from './chatcrypto.js'
 export { DEFAULT_NODES, MAX_ATTACHMENT_BYTES } from './types.js'
 export type {
   DAIClientOptions,

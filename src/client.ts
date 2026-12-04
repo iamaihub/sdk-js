@@ -923,12 +923,15 @@ export class DAIClient {
     proof: string,
     rotationProof?: string,
     encryptionPublicKey?: string,
+    mlkemPublicKey?: string,
   ): Promise<RegisterKeyResult> {
     const body: Record<string, string> = { address, signingPublicKey, proof }
     if (rotationProof) body.rotationProof = rotationProof
     // Publish the wallet's X25519 encryption key so miners can seal public-job chat
-    // records to it (only this wallet can then decrypt them).
+    // records to it (only this wallet can then decrypt them). The ML-KEM-768 key
+    // makes those envelopes v2; without it they stay v1.
     if (encryptionPublicKey) body.encryptionPublicKey = encryptionPublicKey
+    if (mlkemPublicKey) body.mlkemPublicKey = mlkemPublicKey
     return this.request<RegisterKeyResult>('POST', '/api/wallet/register-key', body)
   }
 
@@ -937,8 +940,8 @@ export class DAIClient {
    * wallet's X25519 private scalar (derive it via {@link deriveEncryptionKeypair}).
    * Cleartext input is returned unchanged, so it's safe to call on any field.
    */
-  decryptSealed(envelopeOrText: unknown, privateScalarB64: string): string {
-    if (isEnvelope(envelopeOrText)) return openSealed(envelopeOrText, privateScalarB64)
+  decryptSealed(envelopeOrText: unknown, privateScalarB64: string, mlkemSeedB64?: string): string {
+    if (isEnvelope(envelopeOrText)) return openSealed(envelopeOrText, privateScalarB64, mlkemSeedB64)
     return envelopeOrText == null ? '' : String(envelopeOrText)
   }
 
@@ -949,13 +952,14 @@ export class DAIClient {
    */
   async registerKeyPair(keyPair: KeyPair, rotationProof?: string): Promise<RegisterKeyResult> {
     const proof = await createSigningProof(keyPair.address, keyPair.signingPrivateKey)
-    const { publicKeyB64 } = deriveEncryptionKeypair(keyPair.signingPrivateKey)
+    const { publicKeyB64, mlkemPublicKeyB64 } = deriveEncryptionKeypair(keyPair.signingPrivateKey)
     return this.registerSigningKey(
       keyPair.address,
       keyPair.signingPublicKey,
       proof,
       rotationProof,
       publicKeyB64,
+      mlkemPublicKeyB64,
     )
   }
 
