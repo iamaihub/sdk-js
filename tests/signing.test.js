@@ -16,6 +16,7 @@ const {
   signTransaction,
   computeTxHash,
   computeJobPaymentHash,
+  normalizeOpenapiInstruction,
   pemToBytes,
   bytesToPem,
 } = await import('../dist/index.js')
@@ -138,6 +139,8 @@ test('signTransaction fills in signature and signingPublicKey', async () => {
   const signed = await signTransaction(tx, signingPrivateKey)
   assert.ok(typeof signed.signature === 'string' && signed.signature.length > 0)
   assert.ok(signed.signingPublicKey?.includes('-----BEGIN PUBLIC KEY-----'))
+  assert.equal(Buffer.from(signed.mldsaPublicKey, 'base64').length, 1952)
+  assert.equal(Buffer.from(signed.mldsaSignature, 'base64').length, 3309)
   assert.equal(signed.txHash, tx.txHash)
 })
 
@@ -179,6 +182,34 @@ test('buildTransfer with a stablecoin scales at 2 decimals and carries currency'
   // currency changes the hash vs the same DAI-shaped tx
   const daiTx = await buildTransfer('daiA', 'daiB', 12.5, 1)
   assert.notEqual(tx.txHash, daiTx.txHash)
+})
+
+test('openapi instruction hashes after memo with sorted keys', async () => {
+  const messy = {
+    servers: [{ url: 'https://agent.example/v1' }],
+    openapi: '3.0.3',
+    info: { version: '1', title: 'Bridge DAI' },
+    paths: {
+      '/bridge': {
+        post: {
+          'x-request': { hops: 2, dryRun: false, chain: 'solana', amount: '1.5' },
+          operationId: 'bridgeTransfer',
+        },
+      },
+    },
+  }
+  const fields = {
+    from: 'daiA', to: 'daiB', amount: 1_000_000_000, fee: 0,
+    nonce: 1, timestamp: 1700000000000, memo: '', openapi: messy,
+  }
+  assert.equal(await computeTxHash(fields), '1756b59d80144cf624b07ab1f4b44361809bbdb44fa14a47a4043d1e0b194371')
+  const plain = { ...fields }
+  delete plain.openapi
+  assert.equal(await computeTxHash(plain), await computeTxHash({ ...fields, openapi: null }))
+  assert.notEqual(await computeTxHash(plain), await computeTxHash(fields))
+  const norm = normalizeOpenapiInstruction(messy)
+  assert.equal(norm.paths['/bridge'].post.operationId, 'bridgeTransfer')
+  assert.equal(Object.keys(norm)[0], 'info')
 })
 
 test('computeJobPaymentHash: currency is the 6th key only when non-DAI', async () => {

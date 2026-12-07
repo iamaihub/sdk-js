@@ -980,6 +980,8 @@ export class DAIClient {
    * @param privateKeyPem  PKCS8 PEM private key for signing.
    * @param fee            Miner fee in μDAI (default 0).
    * @param memo           Optional memo string.
+   * @param currency       Asset ticker. Omit for DAI.
+   * @param openapi        OpenAPI 3 instruction for the receiving agent.
    *
    * @example
    * const { txHash } = await dai.transfer('daiAbc...', 'daiXyz...', 5.0, myPrivKey)
@@ -992,13 +994,14 @@ export class DAIClient {
     fee = 0,
     memo = '',
     currency?: string,
+    openapi?: unknown,
   ): Promise<TxSubmitResult> {
     const { buildTransfer, signTransaction } = await import('./signing.js')
     const { nonce, pendingNonce } = await this.getNonce(from)
     const nextNonce = (pendingNonce ?? nonce) + 1
     // amount is in DISPLAY units of `currency` (DAI by default) — buildTransfer
     // scales by the asset's own decimals and applies the omit-when-DAI hash rule.
-    const tx     = await buildTransfer(from, to, amountDAI, nextNonce, fee, memo, currency)
+    const tx     = await buildTransfer(from, to, amountDAI, nextNonce, fee, memo, currency, openapi)
     const signed = await signTransaction(tx, privateKeyPem)
     return this.submitTransaction(signed)
   }

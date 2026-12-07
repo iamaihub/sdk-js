@@ -582,6 +582,8 @@ export interface DAITxRecord {
   nonce:  number
   timestamp?: number
   memo?:  string
+  /** OpenAPI 3 instruction, present when the transfer carries one. */
+  openapi?: Record<string, unknown>
   status?: string
 }
 
