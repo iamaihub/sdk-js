@@ -544,6 +544,7 @@ export class DAIClient {
       currency:         feeCurrency,
       requesterAddress: walletAddress,
       paymentTx,
+      ...(options.exec ? { exec: options.exec } : {}),
       ...(options.route === false ? { route: false } : {}),
     })
   }

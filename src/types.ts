@@ -249,6 +249,18 @@ export interface ComputeOptions {
    * Default true (miner routes "search the web…" etc. through skills/cascade).
    */
   route?: boolean
+  /**
+   * Run this job in the exec runner instead of the model. The node keeps the
+   * field. Container languages need an allowance whose digest is `imageDigest`.
+   */
+  exec?: {
+    lang: 'node' | 'python' | 'csharp' | 'c' | 'cpp' | 'rust' | 'go' | 'wasm'
+    entry: string
+    files?: { name: string; content?: string; contentBase64?: string }[]
+    imageDigest?: string
+    limitMs?: number
+    channelId?: string
+  }
 }
 
 // ── Fee estimation ────────────────────────────────────────────────────────────

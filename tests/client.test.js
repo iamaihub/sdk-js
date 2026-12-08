@@ -402,6 +402,45 @@ test('runCompute signs a payment proof and posts model/dataset to /job', async (
   assert.ok(jobBody.paymentTx?.signature)
 })
 
+test('runCompute forwards an exec spec on the job', async () => {
+  const { signingPrivateKey } = await generateKeyPair()
+  const bodies = [
+    { minerAddress: 'daiMiner', gasPrice: 1, model: 'qwen2.5:1.5b', queueLength: 0, reputation: 1 },
+    { address: 'daiAlice', nonce: 7 },
+    { jobId: 'jc-exec', status: 'queued' },
+  ]
+  let jobBody = null
+  let call = 0
+  const dai = new DAIClient({
+    baseUrl: 'http://mock',
+    localBaseUrl: 'http://mock',
+    fetch: async (_url, init) => {
+      const body = bodies[Math.min(call++, bodies.length - 1)]
+      if (init?.body) {
+        const parsed = JSON.parse(init.body)
+        if (parsed.type === 'compute') jobBody = parsed
+      }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    },
+  })
+  const exec = {
+    lang: 'python',
+    entry: 'main.py',
+    imageDigest: 'sha256:' + 'ab'.repeat(32),
+    files: [{ name: 'main.py', content: 'print(1+1)' }],
+  }
+  await dai.runCompute('run the script', {
+    model: 'llama3.1:8b',
+    budget: 0.5,
+    walletAddress: 'daiAlice',
+    privateKeyPem: signingPrivateKey,
+    exec,
+  })
+  assert.equal(jobBody.exec.lang, 'python')
+  assert.equal(jobBody.exec.entry, 'main.py')
+  assert.equal(jobBody.exec.imageDigest, exec.imageDigest)
+})
+
 test('chat posts message + attachments to /chat/ask', async () => {
   let posted = null
   const dai = new DAIClient({
