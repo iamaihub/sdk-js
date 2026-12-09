@@ -368,11 +368,8 @@ export async function buildTransfer(
  * const signed = await signTransaction(tx, myPrivateKeyPem)
  * const result = await dai.submitTransaction(signed)
  */
-export async function signTransaction(tx: DAITx, privateKeyPem: string): Promise<DAITx> {
-  if (!tx.txHash) throw new Error('tx.txHash missing — call buildTransfer() first')
-  const { signature, mldsaSignature, mldsaPublicKey } = await signHybrid(tx.txHash, privateKeyPem)
-  // Derive the public key: export private key as JWK (contains 'x' = public key bytes),
-  // then reconstruct a public-only CryptoKey and export as SPKI PEM.
+/** SPKI PEM public key for a PKCS8 Ed25519 private key. */
+export async function signingPublicKeyFromPem(privateKeyPem: string): Promise<string> {
   const privKey = await importPrivKey(privateKeyPem)
   const jwk = await crypto.subtle.exportKey('jwk', privKey) as JsonWebKey & { x?: string }
   const pubKey = await crypto.subtle.importKey(
@@ -383,8 +380,93 @@ export async function signTransaction(tx: DAITx, privateKeyPem: string): Promise
     ['verify'],
   )
   const pubBuf = await crypto.subtle.exportKey('spki', pubKey)
-  const signingPublicKey = bytesToPem(new Uint8Array(pubBuf), 'PUBLIC KEY')
+  return bytesToPem(new Uint8Array(pubBuf), 'PUBLIC KEY')
+}
+
+export async function signTransaction(tx: DAITx, privateKeyPem: string): Promise<DAITx> {
+  if (!tx.txHash) throw new Error('tx.txHash missing — call buildTransfer() first')
+  const { signature, mldsaSignature, mldsaPublicKey } = await signHybrid(tx.txHash, privateKeyPem)
+  const signingPublicKey = await signingPublicKeyFromPem(privateKeyPem)
   return { ...tx, signature, signingPublicKey, mldsaSignature, mldsaPublicKey }
+}
+
+function sha256Hex(text: string): string {
+  const digest = sha256(new TextEncoder().encode(text))
+  let hex = ''
+  for (let i = 0; i < digest.length; i++) hex += digest[i].toString(16).padStart(2, '0')
+  return hex
+}
+
+/** sha256 of the empty string. Open requires this receipt hash. */
+export const EMPTY_RECEIPT_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+
+export interface ChannelOpenInput {
+  /** 64 hex characters. */
+  channelId: string
+  /** Cap in μDAI. */
+  cap: number
+  provider: string
+  requester: string
+  subject: { kind: string; id: string }
+  /** Expiry as a block height. */
+  expires: number
+}
+
+/**
+ * Build a `channel-open` ledger transition.
+ *
+ * There is no HTTP open route. The requester signs the SHA-256 hex of the
+ * canonical state JSON (not the JSON). Open is seq 0, spent 0, and the empty
+ * receipt hash. A miner includes the object when it is gossiped as
+ * `channel-transition`.
+ */
+export async function openChannel(input: ChannelOpenInput, privateKeyPem: string): Promise<Record<string, unknown>> {
+  if (!/^[0-9a-f]{64}$/.test(input.channelId)) throw new Error('channelId must be 64 hex characters')
+  if (!Number.isInteger(input.cap) || input.cap < 1) throw new Error('cap must be an integer')
+  if (!Number.isInteger(input.expires) || input.expires < 1) throw new Error('expires must be an integer')
+  if (!/^dai[0-9a-f]{40}$/.test(input.provider)) throw new Error('provider is not a dai address')
+  if (!/^dai[0-9a-f]{40}$/.test(input.requester)) throw new Error('requester is not a dai address')
+  if (input.provider === input.requester) throw new Error('provider and requester are the same')
+  if (!input.subject || !input.subject.kind || !input.subject.id) throw new Error('subject is required')
+  const signingPublicKey = await signingPublicKeyFromPem(privateKeyPem)
+  const derived = await deriveAddressFromSigningKey(signingPublicKey)
+  if (derived !== input.requester) throw new Error('requester does not match the signing key')
+  const state = {
+    v: 1,
+    channelId: input.channelId,
+    seq: 0,
+    cap: input.cap,
+    spent: 0,
+    receiptHash: EMPTY_RECEIPT_HASH,
+    provider: input.provider,
+    requester: input.requester,
+    subject: { kind: input.subject.kind, id: input.subject.id },
+    expires: input.expires,
+  }
+  const canonical = JSON.stringify(state)
+  const signed = await signHybrid(sha256Hex(canonical), privateKeyPem)
+  return { type: 'channel-open', ...state, signingPublicKey, ...signed }
+}
+
+/**
+ * UTF-8 JSON the requester signs for job feedback. `stepId` is not in these bytes.
+ * Stars 1 or 2 set penalty 5. Any other star sets penalty 0.
+ */
+export function feedbackSignBytes(fields: {
+  jobId: string
+  minerAddress: string
+  requesterAddress: string
+  stars: number
+}): { bytes: string; penalty: number } {
+  const penalty = fields.stars === 1 || fields.stars === 2 ? 5 : 0
+  const bytes = JSON.stringify({
+    jobId: fields.jobId,
+    minerAddress: fields.minerAddress,
+    requesterAddress: fields.requesterAddress,
+    stars: fields.stars,
+    penalty,
+  })
+  return { bytes, penalty }
 }
 
 // ── Job fee payment ──────────────────────────────────────────────────────────

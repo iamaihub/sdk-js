@@ -441,6 +441,107 @@ test('runCompute forwards an exec spec on the job', async () => {
   assert.equal(jobBody.exec.imageDigest, exec.imageDigest)
 })
 
+test('runCompute forwards output caps and a program id', async () => {
+  const { signingPrivateKey } = await generateKeyPair()
+  const bodies = [
+    { minerAddress: 'daiMiner', gasPrice: 1, model: 'qwen2.5:1.5b', queueLength: 0, reputation: 1 },
+    { address: 'daiAlice', nonce: 7 },
+    { jobId: 'jc-prog', status: 'queued' },
+  ]
+  let jobBody = null
+  let call = 0
+  const dai = new DAIClient({
+    baseUrl: 'http://mock',
+    localBaseUrl: 'http://mock',
+    fetch: async (_url, init) => {
+      const body = bodies[Math.min(call++, bodies.length - 1)]
+      if (init?.body) {
+        const parsed = JSON.parse(init.body)
+        if (parsed.type === 'compute') jobBody = parsed
+      }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    },
+  })
+  await dai.runCompute('open the record', {
+    model: 'llama3.1:8b',
+    budget: 0.5,
+    walletAddress: 'daiAlice',
+    privateKeyPem: signingPrivateKey,
+    maxOutputTokens: 1024,
+    contextTokens: 2048,
+    programId: 'chess-1',
+  })
+  assert.equal(jobBody.maxOutputTokens, 1024)
+  assert.equal(jobBody.contextTokens, 2048)
+  assert.equal(jobBody.programId, 'chess-1')
+})
+
+test('createDataset posts a node path and no file bytes', async () => {
+  let posted = null
+  let url = ''
+  const dai = new DAIClient({
+    baseUrl: 'http://mock',
+    localBaseUrl: 'http://mock',
+    fetch: async (u, init) => {
+      url = String(u)
+      posted = JSON.parse(init.body)
+      return new Response(JSON.stringify({ ok: true, dataset: { id: 'contacts' } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+  const result = await dai.createDataset({
+    path: '/var/dai/contacts.csv',
+    title: 'Contacts',
+    description: 'local file',
+    sensitivity: 'leased',
+    id: 'contacts',
+  })
+  assert.equal(result.ok, true)
+  assert.ok(url.endsWith('/api/datasets'))
+  assert.equal(posted.path, '/var/dai/contacts.csv')
+  assert.equal(posted.sensitivity, 'leased')
+  assert.equal(posted.bytes, undefined)
+  assert.equal(posted.content, undefined)
+})
+
+test('submitFeedback sends stepId outside the signed bytes', async () => {
+  const { signingPrivateKey, address } = await generateKeyPair()
+  let posted = null
+  const dai = new DAIClient({
+    baseUrl: 'http://mock',
+    localBaseUrl: 'http://mock',
+    walletAddress: address,
+    fetch: async (_url, init) => {
+      posted = JSON.parse(init.body)
+      return new Response(JSON.stringify({ ok: true, jobId: 'j1', rating: 'positive', stars: 4 }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+  await dai.submitFeedback('j1', 4, 'useful', 'step-1', {
+    minerAddress: 'daiMiner',
+    privateKeyPem: signingPrivateKey,
+  })
+  assert.equal(posted.stepId, 'step-1')
+  assert.equal(posted.stars, 4)
+  assert.equal(posted.penalty, 0)
+  assert.equal(posted.requesterAddress, address)
+  assert.equal(posted.comment, 'useful')
+  const bytes = JSON.stringify({
+    jobId: 'j1', minerAddress: 'daiMiner', requesterAddress: address, stars: 4, penalty: 0,
+  })
+  assert.equal(bytes.includes('stepId'), false)
+  const { createPublicKey, verify } = await import('node:crypto')
+  const ok = verify(
+    null,
+    Buffer.from(bytes),
+    createPublicKey(posted.signingPublicKey),
+    Buffer.from(posted.signature, 'base64'),
+  )
+  assert.equal(ok, true)
+})
+
 test('chat posts message + attachments to /chat/ask', async () => {
   let posted = null
   const dai = new DAIClient({

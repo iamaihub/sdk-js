@@ -261,6 +261,30 @@ export interface ComputeOptions {
     limitMs?: number
     channelId?: string
   }
+  /**
+   * Output tokens to reserve. A positive integer up to 4096.
+   * Omitted, generation stops at 512.
+   */
+  maxOutputTokens?: number
+  /** Rejected when larger than the loaded per-slot context. */
+  contextTokens?: number
+  /**
+   * Stored program id (`/^[a-z0-9][a-z0-9-]{0,63}$/`). The node appends it to
+   * the prompt so the first cascade step is program-launch.
+   */
+  programId?: string
+}
+
+/** Metadata for a file already on the node. The SDK does not send the bytes. */
+export interface LocalDatasetCreate {
+  /** Absolute path of an existing file on the node. */
+  path: string
+  title: string
+  description?: string
+  sensitivity: 'local' | 'leased' | 'public'
+  id?: string
+  columns?: string[]
+  infohash?: string
 }
 
 // ── Fee estimation ────────────────────────────────────────────────────────────
@@ -291,8 +315,18 @@ export interface EstimateInput {
   dataset?: string
   /** Fee currency ticker; omit for DAI. Non-DAI fees are quoted off the live P2P book. */
   currency?: string
-  /** Output tokens to reserve (1..4096, default 512). Jobs cap output at 512 regardless. */
+  /**
+   * Output tokens to reserve. A positive integer up to 4096.
+   * Omitted, generation stops at 512.
+   */
   maxOutputTokens?: number
+  /** Rejected when larger than the loaded per-slot context. */
+  contextTokens?: number
+  /**
+   * Stored program id. The node appends it to the compute prompt so the
+   * cascade starts with program-launch.
+   */
+  programId?: string
   /** `false` skips skill/cascade routing, as on a job. */
   route?: boolean
   model?: string

@@ -356,13 +356,15 @@ try {
 |--------|-------------|
 | `chat(message, opts?)` | Direct LLM reply, no fee. Options: `history`, `model`, `private` (default `true` — local LLM only; `false` allows peer / cloud-provider fallback). |
 | `submitJob(question, opts?)` | Submit NL question. Skill jobs always require a fee — pass `budget`, `walletAddress`, `privateKeyPem`; optional `currency` (stablecoin fee) and `model` (restrict to miners running it). |
-| `runCompute(prompt, opts)` | Submit a job that runs a specific `model` (and optional `dataset`). Always requires a fee; optional `currency`, `jobId`. |
-| `estimate(input)` | Estimate a job's or chat's fee before paying — tokens, minimum fee, recommended budget. Read-only; works on remote nodes. Input: `prompt`/`messages`, `attachments`, `skillId`, `mcp`, `dataset`, `currency`, `maxOutputTokens`, `route`. |
+| `runCompute(prompt, opts)` | Submit a job that runs a specific `model` (and optional `dataset`). Always requires a fee; optional `currency`, `jobId`, `maxOutputTokens` (omitted stops at 512, explicit up to 4096), `contextTokens`, `programId`, `exec`. |
+| `estimate(input)` | Estimate a job's or chat's fee before paying — tokens, minimum fee, recommended budget. Read-only; works on remote nodes. Input: `prompt`/`messages`, `attachments`, `skillId`, `mcp`, `dataset`, `currency`, `maxOutputTokens`, `contextTokens`, `programId`, `route`. |
+| `createDataset(meta)` | Register a file that is already on the node (`path`, `title`, `description`, `sensitivity`). Does not upload bytes. Local `POST /api/datasets`. |
+| `openChannel(state, privateKeyPem)` | Build a `channel-open` ledger transition. Signs the SHA-256 hex of the canonical state. There is no HTTP open route. |
 | `getJobStatus(jobId)` | Poll job status |
 | `getJobResult(jobId)` | Fetch completed result. A public job leaves `output` empty and sets `replyCipher`; open it with `decryptSealed` |
 | `pollJobResult(jobId, opts?)` | Poll until result ready |
 | `askAndWait(question, opts?)` | Submit + wait in one call |
-| `submitFeedback(jobId, stars, comment?)` | Rate a completed job 1–5 stars (once per job; repeat → HTTP 409) |
+| `submitFeedback(jobId, stars, comment?, stepId?, signing?)` | Rate a completed job 1–5 stars (once per job; repeat → HTTP 409). `stepId` is not inside the signature. `signing` is `{ minerAddress, privateKeyPem }`. |
 
 ### Signal methods
 

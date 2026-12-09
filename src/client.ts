@@ -546,6 +546,9 @@ export class DAIClient {
       paymentTx,
       ...(options.exec ? { exec: options.exec } : {}),
       ...(options.route === false ? { route: false } : {}),
+      ...(options.maxOutputTokens != null ? { maxOutputTokens: options.maxOutputTokens } : {}),
+      ...(options.contextTokens != null ? { contextTokens: options.contextTokens } : {}),
+      ...(options.programId ? { programId: options.programId } : {}),
     })
   }
 
@@ -661,6 +664,26 @@ export class DAIClient {
       'DELETE',
       `/api/hf-dataset/${encodeURIComponent(datasetId)}`,
     )
+  }
+
+  /**
+   * Register a file that is already on the node. `path` is an absolute path
+   * on that machine. This method does not upload bytes.
+   * `POST /api/datasets` is local to the node.
+   */
+  async createDataset(meta: import('./types.js').LocalDatasetCreate): Promise<{ ok: boolean; dataset?: unknown }> {
+    if (!meta?.path || !meta.title || !meta.sensitivity) {
+      throw new DAIError('createDataset: path, title, and sensitivity are required', 400)
+    }
+    return this.request('POST', '/api/datasets', {
+      path: meta.path,
+      title: meta.title,
+      description: meta.description ?? '',
+      sensitivity: meta.sensitivity,
+      ...(meta.id ? { id: meta.id } : {}),
+      ...(meta.columns ? { columns: meta.columns } : {}),
+      ...(meta.infohash ? { infohash: meta.infohash } : {}),
+    })
   }
 
   /**
@@ -803,15 +826,48 @@ export class DAIClient {
    * (for verdict-scoring jobs) corrects the AI brain's weights.
    * Each job can only be rated once — a second call returns HTTP 409.
    *
+   * `stepId` is optional and is not inside the signature bytes.
+   * Pass `signing` so the body carries the Ed25519 signature the node requires.
+   * Stars 1 or 2 sign a penalty of 5. Any other star signs a penalty of 0.
+   *
    * @example
    * await dai.submitFeedback(jobId, 5)
+   * await dai.submitFeedback(jobId, 4, 'useful', 'step-1', {
+   *   minerAddress, privateKeyPem,
+   * })
    */
-  async submitFeedback(jobId: string, stars: number, comment?: string): Promise<FeedbackResult> {
-    return this.request<FeedbackResult>('POST', `/api/jobs/${encodeURIComponent(jobId)}/feedback`, {
+  async submitFeedback(
+    jobId: string,
+    stars: number,
+    comment?: string,
+    stepId?: string,
+    signing?: { minerAddress: string; privateKeyPem: string; requesterAddress?: string; prompt?: string; reply?: string },
+  ): Promise<FeedbackResult> {
+    const body: Record<string, unknown> = {
       stars,
       comment,
-      requesterAddress: this.walletAddress,
-    })
+      requesterAddress: signing?.requesterAddress ?? this.walletAddress,
+    }
+    if (stepId) body.stepId = stepId
+    if (signing?.privateKeyPem && signing.minerAddress) {
+      const { feedbackSignBytes, signData, signingPublicKeyFromPem, deriveAddressFromSigningKey } = await import('./signing.js')
+      const signingPublicKey = await signingPublicKeyFromPem(signing.privateKeyPem)
+      const requesterAddress = (signing.requesterAddress ?? this.walletAddress) || await deriveAddressFromSigningKey(signingPublicKey)
+      body.requesterAddress = requesterAddress
+      body.minerAddress = signing.minerAddress
+      const signed = feedbackSignBytes({
+        jobId,
+        minerAddress: signing.minerAddress,
+        requesterAddress,
+        stars,
+      })
+      body.penalty = signed.penalty
+      body.signature = await signData(signed.bytes, signing.privateKeyPem)
+      body.signingPublicKey = signingPublicKey
+      if (signing.prompt) body.prompt = signing.prompt
+      if (signing.reply) body.reply = signing.reply
+    }
+    return this.request<FeedbackResult>('POST', `/api/jobs/${encodeURIComponent(jobId)}/feedback`, body)
   }
 
   // ── Node info ──────────────────────────────────────────────────────────────

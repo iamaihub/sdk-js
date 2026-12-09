@@ -19,6 +19,9 @@ const {
   normalizeOpenapiInstruction,
   pemToBytes,
   bytesToPem,
+  openChannel,
+  feedbackSignBytes,
+  EMPTY_RECEIPT_HASH,
 } = await import('../dist/index.js')
 
 // ── PEM helpers ───────────────────────────────────────────────────────────────
@@ -218,4 +221,61 @@ test('computeJobPaymentHash: currency is the 6th key only when non-DAI', async (
   assert.equal(await computeJobPaymentHash({ ...base, currency: 'DAI' }), daiHash)
   const gelHash = await computeJobPaymentHash({ ...base, currency: 'aiGEL' })
   assert.notEqual(gelHash, daiHash)
+})
+
+test('openChannel signs the state hash at seq 0', async () => {
+  const { createHash, createPublicKey, verify } = await import('node:crypto')
+  const kp = await generateKeyPair()
+  const provider = 'dai' + 'ab'.repeat(20)
+  const channelId = 'cd'.repeat(32)
+  const opened = await openChannel({
+    channelId,
+    cap: 1_000_000_000,
+    provider,
+    requester: kp.address,
+    subject: { kind: 'program', id: 'chess-1' },
+    expires: 500,
+  }, kp.signingPrivateKey)
+  assert.equal(opened.type, 'channel-open')
+  assert.equal(opened.seq, 0)
+  assert.equal(opened.spent, 0)
+  assert.equal(opened.receiptHash, EMPTY_RECEIPT_HASH)
+  assert.equal(EMPTY_RECEIPT_HASH, createHash('sha256').update('').digest('hex'))
+  const state = {
+    v: opened.v,
+    channelId: opened.channelId,
+    seq: opened.seq,
+    cap: opened.cap,
+    spent: opened.spent,
+    receiptHash: opened.receiptHash,
+    provider: opened.provider,
+    requester: opened.requester,
+    subject: opened.subject,
+    expires: opened.expires,
+  }
+  const canonical = JSON.stringify(state)
+  assert.equal(canonical.indexOf('"v":1'), 1)
+  const hash = createHash('sha256').update(canonical).digest('hex')
+  const key = createPublicKey(opened.signingPublicKey)
+  const sig = Buffer.from(opened.signature, 'base64')
+  assert.equal(verify(null, Buffer.from(hash), key, sig), true)
+  assert.equal(verify(null, Buffer.from(canonical), key, sig), false)
+  assert.equal(opened.mldsaPublicKey.length > 100, true)
+  assert.equal(opened.mldsaSignature.length > 100, true)
+  await assert.rejects(
+    () => openChannel({ ...{
+      channelId: 'zz', cap: 1, provider, requester: kp.address,
+      subject: { kind: 'program', id: 'chess-1' }, expires: 1,
+    } }, kp.signingPrivateKey),
+    /channelId/,
+  )
+})
+
+test('feedbackSignBytes leaves stepId out and sets the penalty', () => {
+  const low = feedbackSignBytes({ jobId: 'j', minerAddress: 'daiM', requesterAddress: 'daiR', stars: 2 })
+  assert.equal(low.penalty, 5)
+  assert.equal(low.bytes, '{"jobId":"j","minerAddress":"daiM","requesterAddress":"daiR","stars":2,"penalty":5}')
+  const mid = feedbackSignBytes({ jobId: 'j', minerAddress: 'daiM', requesterAddress: 'daiR', stars: 3 })
+  assert.equal(mid.penalty, 0)
+  assert.equal(mid.bytes.includes('stepId'), false)
 })

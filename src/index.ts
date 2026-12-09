@@ -5,6 +5,10 @@ export {
   signData,
   signHybrid,
   deriveMldsaKeypair,
+  signingPublicKeyFromPem,
+  openChannel,
+  feedbackSignBytes,
+  EMPTY_RECEIPT_HASH,
   createSigningProof,
   createRotationProof,
   buildTransfer,
@@ -59,6 +63,7 @@ export type {
   HfDatasetManifest,
   HfDatasetListResult,
   HfDatasetDownloadResult,
+  LocalDatasetCreate,
   McpServerStatus,
   McpStatusResult,
   NodeInfo,
@@ -74,4 +79,4 @@ export type {
   RegisterKeyResult,
   MinerInfo,
 } from './types.js'
-export type { KeyPair, DAITx, JobPaymentParams } from './signing.js'
+export type { KeyPair, DAITx, JobPaymentParams, ChannelOpenInput } from './signing.js'
